@@ -129,12 +129,13 @@ export function applyGravity(grid, dir) {
   return moves;
 }
 
-// 풀 수 있는 새 판. kinds 종류 x 4장 = rows*cols 장
+// 풀 수 있는 새 판. 종류마다 짝(2장) 단위로 고르게 채움.
+// rows*cols가 kinds*4면 모두 4장, 7x10(70장)·20종이면 15종 4장 + 5종 2장
 export function generateBoard(rows, cols, kinds, rng, gravity = null) {
-  if ((rows * cols) !== kinds * 4) throw new Error('rows*cols must equal kinds*4');
+  if ((rows * cols) % 2) throw new Error('rows*cols must be even');
   for (let attempt = 0; attempt < 200; attempt++) {
     const tiles = [];
-    for (let k = 0; k < kinds; k++) tiles.push(k, k, k, k);
+    for (let i = 0; tiles.length < rows * cols; i++) tiles.push(i % kinds, i % kinds);
     shuffleArray(tiles, rng);
     const g = emptyGrid(rows, cols);
     let i = 0;
@@ -190,10 +191,10 @@ export function formatTime(sec) {
 // ---- 스테이지·오늘의 퍼즐 ----
 export const STAGES = [
   { id: 1, name: '아기 판', rows: 8, cols: 6, kinds: 12, hints: 3, shuffles: 2, gravity: null, desc: '작은 판으로 연습' },
-  { id: 2, name: '보통 판', rows: 10, cols: 8, kinds: 20, hints: 3, shuffles: 2, gravity: null, desc: '동물 20종이 다 나와요' },
-  { id: 3, name: '폴짝 판', rows: 10, cols: 8, kinds: 20, hints: 3, shuffles: 2, gravity: 'down', desc: '패가 사라지면 위의 패가 아래로 떨어져요' },
-  { id: 4, name: '데굴 판', rows: 10, cols: 8, kinds: 20, hints: 2, shuffles: 1, gravity: 'left', desc: '패가 사라지면 왼쪽으로 굴러가요' },
-  { id: 5, name: '고수 판', rows: 10, cols: 8, kinds: 20, hints: 1, shuffles: 0, gravity: 'down', desc: '힌트 1번, 섞기 없음' },
+  { id: 2, name: '보통 판', rows: 10, cols: 7, kinds: 20, hints: 3, shuffles: 2, gravity: null, desc: '동물 20종이 다 나와요' },
+  { id: 3, name: '폴짝 판', rows: 10, cols: 7, kinds: 20, hints: 3, shuffles: 2, gravity: 'down', desc: '패가 사라지면 위의 패가 아래로 떨어져요' },
+  { id: 4, name: '데굴 판', rows: 12, cols: 8, kinds: 20, hints: 2, shuffles: 1, gravity: 'left', desc: '큰 판! 패가 사라지면 왼쪽으로 굴러가요' },
+  { id: 5, name: '고수 판', rows: 12, cols: 8, kinds: 20, hints: 1, shuffles: 0, gravity: 'down', desc: '큰 판, 힌트 1번, 섞기 없음' },
 ];
 
 // 로컬 날짜 → 20261219 같은 숫자
@@ -205,7 +206,7 @@ export function dayKey(d = new Date()) {
 export function dailyConfig(key) {
   const rng = makeRng(key * 2654435761 % 4294967296 || 1);
   const gravity = [null, null, 'down', 'left'][Math.floor(rng() * 4)];
-  return { id: 'daily-' + key, name: '오늘의 퍼즐', rows: 10, cols: 8, kinds: 20, hints: 2, shuffles: 1, gravity, seed: key, desc: '' };
+  return { id: 'daily-' + key, name: '오늘의 퍼즐', rows: 10, cols: 7, kinds: 20, hints: 2, shuffles: 1, gravity, seed: key, desc: '' };
 }
 
 export function shareText(key, r) {

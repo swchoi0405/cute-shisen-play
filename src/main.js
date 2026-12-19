@@ -4,6 +4,8 @@ import {
 } from './logic.js';
 import { animal, ANIMALS } from './skins.js';
 import { sfx, setMuted, isMuted } from './sound.js';
+import { buzz, setHaptics, hapticsOn, canVibrate } from './haptics.js';
+import { setMusic, musicOn, setMusicMuted, unlockMusic, isPlaying } from './music.js';
 
 const $ = id => document.getElementById(id);
 const boardEl = $('board'), linesEl = $('lines');
@@ -16,11 +18,11 @@ const store = {
 
 // 같은 종류는 같은 SVG 문자열(그라데이션 id 공유)
 const FACES = ANIMALS.map((_, k) => animal(k, 'jelly', 'k' + k));
-const FREE = { id: 'free', name: '자유 플레이', rows: 10, cols: 8, kinds: 20, hints: 3, shuffles: 2, gravity: null };
+const FREE = { id: 'free', name: '자유 플레이', rows: 10, cols: 7, kinds: 20, hints: 3, shuffles: 2, gravity: null };
 
 // 게임 상태 (JSON으로 저장 가능)
 let S = null;
-let tileEls = new Map(), selected = null, busy = false, T = 40, hintTimer = 0;
+let tileEls = new Map(), selected = null, T = 40, hintTimer = 0, finishTimer = 0;
 
 function freshState(mode, cfg, seed) {
   const rng = makeRng(seed);
@@ -39,28 +41,31 @@ let rng = makeRng(Date.now());
 
 // ---------- 배치 ----------
 const R = () => S.cfg.rows, C = () => S.cfg.cols;
-const px = c => c === 0 ? T / 4 : c === C() + 1 ? T / 2 + C() * T + T / 4 : T / 2 + (c - 1) * T + T / 2;
-const py = r => r === 0 ? T / 4 : r === R() + 1 ? T / 2 + R() * T + T / 4 : T / 2 + (r - 1) * T + T / 2;
+// 판 바깥 테두리(선이 돌아가는 길) 폭. 좁힐수록 패가 커짐
+const EDGE = 0.3;
+const E = () => Math.round(T * EDGE);
+const px = c => c === 0 ? E() / 2 : c === C() + 1 ? E() + C() * T + E() / 2 : E() + (c - 1) * T + T / 2;
+const py = r => r === 0 ? E() / 2 : r === R() + 1 ? E() + R() * T + E() / 2 : E() + (r - 1) * T + T / 2;
 
 function layout() {
   if (!S) return;
   const stage = $('stage').getBoundingClientRect();
-  T = Math.floor(Math.min(stage.width / (C() + 1), stage.height / (R() + 1), 64));
+  T = Math.floor(Math.min(stage.width / (C() + 2 * EDGE), stage.height / (R() + 2 * EDGE), 72));
   document.documentElement.style.setProperty('--t', T + 'px');
-  boardEl.style.width = (C() + 1) * T + 'px';
-  boardEl.style.height = (R() + 1) * T + 'px';
+  boardEl.style.width = C() * T + 2 * E() + 'px';
+  boardEl.style.height = R() * T + 2 * E() + 'px';
   for (const el of tileEls.values()) place(el);
 }
 function place(el) {
-  el.style.left = px(+el.dataset.c) - (T - 3) / 2 + 'px';
-  el.style.top = py(+el.dataset.r) - (T - 3) / 2 + 'px';
+  el.style.left = px(+el.dataset.c) - (T - 2) / 2 + 'px';
+  el.style.top = py(+el.dataset.r) - (T - 2) / 2 + 'px';
 }
 const key = p => p.r + ',' + p.c;
 
 // ---------- 그리기 ----------
 function render() {
-  boardEl.querySelectorAll('.tile').forEach(e => e.remove());
-  linesEl.innerHTML = '';
+  boardEl.querySelectorAll('.tile:not(.gone)').forEach(e => e.remove());
+  linesEl.querySelectorAll('path:not(.match)').forEach(e => e.remove());
   tileEls = new Map();
   selected = null;
   layout();
@@ -105,7 +110,15 @@ function drawPath(path, cls = '') {
 function clearHint() {
   clearTimeout(hintTimer);
   boardEl.querySelectorAll('.tile.hint').forEach(e => e.classList.remove('hint'));
-  if (linesEl.querySelector('.hint')) linesEl.innerHTML = '';
+  linesEl.querySelectorAll('.hint').forEach(e => e.remove());
+}
+// 짝 맞춘 선: 여러 짝을 빠르게 맞혀도 선이 각각 잠깐 보였다 사라짐
+function flashMatchLine(path) {
+  const d = path.map((p, i) => (i ? 'L' : 'M') + px(p.c) + ' ' + py(p.r)).join(' ');
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  el.setAttribute('class', 'match'); el.setAttribute('d', d);
+  linesEl.appendChild(el);
+  setTimeout(() => el.remove(), 260);
 }
 function showCombo(n) {
   const el = $('combo');
@@ -158,56 +171,63 @@ function pushHistory() {
 
 function tap(el) {
   wakeUp();
-  if (busy || S.cleared) return;
+  if (S.cleared) return;
   S.started = true;
   clearHint();
   const pos = { r: +el.dataset.r, c: +el.dataset.c };
-  if (!selected) { selected = pos; el.classList.add('sel'); sfx('select'); return; }
+  if (!selected) { selected = pos; el.classList.add('sel'); sfx('select'); buzz('select'); return; }
   const selEl = tileEls.get(key(selected));
-  if (selected.r === pos.r && selected.c === pos.c) { selEl.classList.remove('sel'); selected = null; return; }
+  if (selected.r === pos.r && selected.c === pos.c) { selEl.classList.remove('sel'); selected = null; buzz('select'); return; }
   const path = findPath(S.grid, selected, pos);
   if (!path) {
     if (S.grid[selected.r][selected.c] === S.grid[pos.r][pos.c]) {
       for (const e of [selEl, el]) { e.classList.remove('nope'); void e.offsetWidth; e.classList.add('nope'); }
-      sfx('nope');
-      toast('길이 막혔어요 (두 번까지만 꺾여요)');
-    } else sfx('select');
+      sfx('nope'); buzz('nope');
+      toast('길이 막혔어요 · 꺾임은 두 번까지');
+    } else { sfx('select'); buzz('select'); }
     selEl.classList.remove('sel');
     selected = pos; el.classList.add('sel');
     return;
   }
-  busy = true;
-  el.classList.add('sel');
-  drawPath(path);
+  // 짝 맞춤: 판(로직)에서는 바로 지우고, 사라지는 애니메이션은 따로 돈다.
+  // 그래서 애니메이션이 끝나기 전에도 다음 패를 바로 고를 수 있다.
   const a = selected; selected = null;
   pushHistory();
   const now = Date.now();
   const m = scoreMatch(S.combo, S.lastMatchAt == null ? null : now - S.lastMatchAt);
   S.combo = m.combo; S.lastMatchAt = now; S.score += m.points;
-  sfx('match', m.combo);
+  sfx('match', m.combo); buzz('match', m.combo);
   if (m.combo >= 2) showCombo(m.combo);
+  flashMatchLine(path);
   S.grid[a.r][a.c] = null; S.grid[pos.r][pos.c] = null;
+  tileEls.delete(key(a)); tileEls.delete(key(pos));
+  for (const e of [selEl, el]) {
+    e.classList.add('sel', 'leaving'); // 눌림 불가, 잠깐 선택 모양 유지 후 폴짝
+    setTimeout(() => { e.classList.remove('sel'); e.classList.add('gone'); }, 200);
+    setTimeout(() => e.remove(), 200 + 460);
+  }
+  if (S.cfg.gravity) {
+    const moves = applyGravity(S.grid, S.cfg.gravity);
+    const moved = moves.map(mv => [tileEls.get(key(mv.from)), mv.to]);
+    for (const mv of moves) tileEls.delete(key(mv.from));
+    for (const [e, to] of moved) {
+      e.dataset.r = to.r; e.dataset.c = to.c; tileEls.set(key(to), e);
+      // 사라지는 패가 폴짝 뛴 뒤에 미끄러지도록 보이는 위치만 살짝 늦게 옮김
+      setTimeout(() => { if (e.dataset.r == to.r && e.dataset.c == to.c) place(e); }, 200);
+    }
+    if (moves.length) setTimeout(() => sfx('slide'), 200);
+  }
   updateHud();
-  setTimeout(() => {
-    linesEl.innerHTML = '';
-    for (const e of [selEl, el]) { e.classList.remove('sel'); e.classList.add('gone'); }
-    tileEls.delete(key(a)); tileEls.delete(key(pos));
-    setTimeout(() => {
-      selEl.remove(); el.remove();
-      if (S.cfg.gravity) {
-        const moves = applyGravity(S.grid, S.cfg.gravity);
-        const moved = moves.map(mv => [tileEls.get(key(mv.from)), mv.to]);
-        for (const mv of moves) tileEls.delete(key(mv.from));
-        for (const [e, to] of moved) { e.dataset.r = to.r; e.dataset.c = to.c; tileEls.set(key(to), e); place(e); }
-        if (moves.length) sfx('slide');
-        setTimeout(() => { busy = false; afterMove(); }, moves.length ? 240 : 0);
-      } else { busy = false; afterMove(); }
-    }, 450);
-  }, 240);
+  afterMove();
 }
 
 function afterMove() {
-  if (tilesLeft(S.grid) === 0) return finish();
+  if (tilesLeft(S.grid) === 0) {
+    S.cleared = true; // 바로 입력 막고, 마지막 패가 사라지는 걸 보여준 뒤 결과 화면
+    clearTimeout(finishTimer);
+    finishTimer = setTimeout(finish, 650);
+    return;
+  }
   if (!findAnyMove(S.grid)) {
     S.grid = reshuffle(S.grid, rng, S.cfg.gravity);
     render();
@@ -217,7 +237,7 @@ function afterMove() {
 
 function useHint() {
   wakeUp();
-  if (busy || S.cleared || S.hints <= 0) return;
+  if (S.cleared || S.hints <= 0) return;
   const m = findAnyMove(S.grid);
   if (!m) return;
   S.started = true;
@@ -232,7 +252,7 @@ function useHint() {
 
 function useShuffle() {
   wakeUp();
-  if (busy || S.cleared || S.shuffles <= 0) return;
+  if (S.cleared || S.shuffles <= 0) return;
   S.started = true;
   pushHistory();
   S.shuffles--; S.shufflesUsed++; S.score = Math.max(0, S.score + SCORE.shuffle); S.combo = 0;
@@ -244,7 +264,7 @@ function useShuffle() {
 
 function undo() {
   wakeUp();
-  if (busy || S.cleared || !S.history.length) return;
+  if (S.cleared || !S.history.length) return;
   const h = S.history.pop();
   S.grid = h.grid; S.score = h.score; S.combo = 0; S.lastMatchAt = null; S.undos++;
   render();
@@ -256,7 +276,7 @@ function finish() {
   const bonus = clearBonus(S.elapsed);
   const base = S.score;
   S.score += bonus;
-  sfx('clear');
+  sfx('clear'); buzz('clear');
   const bestKey = 'best.' + S.cfg.id;
   const best = store.get(bestKey, null);
   const isBest = !best || S.score > best.score;
@@ -298,7 +318,7 @@ async function onAgain() {
   if (S.mode === 'daily') {
     const text = $('shareBox').textContent.trim();
     try { await navigator.clipboard.writeText(text); toast('결과를 복사했어요'); }
-    catch { toast('복사가 막혔어요. 위 글자를 길게 눌러 복사해 주세요'); }
+    catch { toast('복사가 막혔어요. 글자를 길게 눌러 복사해요'); }
     return;
   }
   if (S.mode === 'stage') {
@@ -310,7 +330,8 @@ async function onAgain() {
 
 // ---------- 시작 ----------
 function begin(state) {
-  S = state; busy = false;
+  clearTimeout(finishTimer);
+  S = state;
   for (const id of ['clear', 'menu', 'confirm']) $(id).classList.add('hidden');
   lastInput = Date.now();
   render();
@@ -386,14 +407,34 @@ function showTutorial(step = 0) {
 function closeTutorial() { $('tutorial').classList.add('hidden'); store.set('tutorialSeen', true); }
 
 // ---------- 이벤트 ----------
+// 패 사이 틈이나 가장자리를 눌러도 그 칸의 패로 인식 (손가락이 굵어도 덜 빗나가게)
+function tileAt(e) {
+  const hit = e.target.closest('.tile');
+  if (hit && !hit.classList.contains('gone') && !hit.classList.contains('leaving')) return hit;
+  const b = boardEl.getBoundingClientRect();
+  const c = Math.floor((e.clientX - b.left - E()) / T) + 1, r = Math.floor((e.clientY - b.top - E()) / T) + 1;
+  return tileEls.get(r + ',' + c) || null;
+}
 boardEl.addEventListener('pointerdown', e => {
-  const el = e.target.closest('.tile');
-  if (el && !el.classList.contains('gone')) tap(el); else wakeUp();
+  const el = tileAt(e);
+  if (el) tap(el); else wakeUp();
 });
-$('hint').addEventListener('click', useHint);
-$('shuffle').addEventListener('click', useShuffle);
-$('undo').addEventListener('click', undo);
-$('newGame').addEventListener('click', () => {
+// 아래 버튼은 손가락이 닿는 순간 바로 실행 (떼기를 기다리지 않음). 키보드는 click으로
+function onPress(id, fn) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || b.disabled) return;
+    e.preventDefault();
+    b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 120);
+    buzz('select');
+    fn();
+  });
+  b.addEventListener('click', e => { if (e.detail === 0) fn(); });
+}
+onPress('hint', useHint);
+onPress('shuffle', useShuffle);
+onPress('undo', undo);
+onPress('newGame', () => {
   if (!S.started || S.cleared) return begin(freshState(S.mode, S.cfg, S.mode === 'daily' ? S.seed : Date.now()));
   $('confirmTitle').textContent = S.mode === 'daily' ? '오늘의 퍼즐을 처음부터 할까요?' : '새 판을 시작할까요?';
   $('confirm').classList.remove('hidden');
@@ -410,9 +451,29 @@ $('stages').addEventListener('pointerover', e => {
   const b = e.target.closest('.stage'); const info = $('stageInfo');
   if (b && info) { const st = STAGES.find(s => s.id === +b.dataset.id); info.textContent = `${st.id}. ${st.name}: ${st.desc}`; }
 });
-function syncSound() { document.body.classList.toggle('muted', isMuted()); }
+// 스피커 버튼은 효과음·배경음악 모두, 음표 버튼은 배경음악만
+function syncSound() {
+  document.body.classList.toggle('muted', isMuted());
+  document.body.classList.toggle('no-music', !musicOn());
+  $('music').setAttribute('aria-pressed', String(musicOn()));
+  setMusicMuted(isMuted());
+}
 $('sound').addEventListener('click', () => { setMuted(!isMuted()); syncSound(); store.set('muted', isMuted()); });
-setMuted(store.get('muted', false)); syncSound();
+$('music').addEventListener('click', () => {
+  setMusic(!musicOn()); syncSound(); store.set('music', musicOn());
+  toast(musicOn() ? (isMuted() ? '음악 켰어요 (소리가 꺼져 있어요)' : '음악 켰어요') : '음악 껐어요');
+});
+setMuted(store.get('muted', false)); setMusic(store.get('music', true)); syncSound();
+document.addEventListener('pointerdown', unlockMusic, { capture: true });
+// 진동: 지원 안 하는 기기(iPhone 등)에서는 버튼 자체를 숨김
+function syncHaptics() { document.body.classList.toggle('no-haptics', !hapticsOn()); $('haptics').setAttribute('aria-pressed', String(hapticsOn())); }
+$('haptics').hidden = !canVibrate();
+$('haptics').addEventListener('click', () => {
+  setHaptics(!hapticsOn()); syncHaptics(); store.set('haptics', hapticsOn());
+  if (hapticsOn()) buzz('match');
+  toast(hapticsOn() ? '진동 켰어요' : '진동 껐어요');
+});
+setHaptics(store.get('haptics', true)); syncHaptics();
 
 // 더블탭·핀치 확대 방지
 document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
@@ -438,7 +499,7 @@ const start = d => {
   if (!store.get('tutorialSeen', false) && !params.has('notut')) showTutorial(0);
 };
 hot?.ready ? hot.ready(start) : start(null);
-window.__game = { get grid() { return S.grid; }, get state() { return S; }, findAnyMove };
+window.__game = { get grid() { return S.grid; }, get state() { return S; }, findAnyMove, musicPlaying: isPlaying };
 
 // 홈 화면 설치(PWA)용 서비스 워커. 테스트·미리보기 환경에서는 조용히 넘어감
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
