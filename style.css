@@ -276,22 +276,38 @@ body[data-bg] .overlay.menu { background: rgba(240, 250, 230, .35); }
   box-shadow: 0 5px 0 var(--pink-d); animation: t-pulse 1.4s ease-in-out infinite; }
 @keyframes t-pulse { 50% { transform: scale(1.06); } }
 
-.t-walk::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: -5px; height: 10px; border-radius: 50%; background: rgba(60,110,40,.22); z-index: -1; }
-.t-parade { position: relative; width: 100%; max-width: 480px; height: min(58vw, 280px); overflow: hidden; margin: 0 -20px calc(var(--safe-b) + 2vh); }
-.t-cave { position: absolute; left: 4px; bottom: 0; width: min(34vw, 165px); height: min(28.5vw, 138px); z-index: 2; }
-.t-cave svg { width: 100%; height: 100%; }
-.t-walkers { position: absolute; inset: 0; }
-.t-walk { position: absolute; left: min(8vw, 40px); bottom: 10px; width: min(24vw, 108px); height: min(24vw, 108px); opacity: 0;
-  animation: t-walk 9.6s linear infinite, t-hop .62s infinite; animation-delay: calc(var(--i) * 1.6s), 0s; }
-@keyframes t-walk { 0% { opacity: 0; translate: 0 0; scale: .4; } 4% { opacity: 1; scale: 1; translate: min(12vw, 56px) -30px; } 8% { translate: min(24vw, 116px) 0; } 56% { opacity: 1; translate: min(90vw, 430px) 0; } 60%, 100% { opacity: 0; translate: min(100vw, 480px) 0; } }
+/* 풍경: 화면 아래 절반을 채우는 SVG 한 장 */
+#title { overflow: hidden; }
+#title > :not(.t-land) { position: relative; z-index: 1; }
+.t-land { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 58%; z-index: 0; pointer-events: none; }
+.t-spacer { height: 30vh; }
+.t-walk { opacity: 0; animation: t-walk 13.2s linear infinite; animation-delay: calc(var(--i) * 2.2s); }
+@keyframes t-walk {
+  0% { opacity: 0; translate: 78px 372px; scale: .3; }
+  3% { opacity: 1; translate: 86px 352px; scale: .9; }
+  7% { translate: 112px 398px; scale: 1; }
+  30% { translate: 250px 406px; }
+  60% { translate: 430px 402px; }
+  85% { opacity: 1; translate: 680px 402px; }
+  86%, 100% { opacity: 0; translate: 700px 402px; }
+}
 /* 통통: 땅에 닿을 때 납작, 뛰어오를 때 길쭉 */
-.t-walk { transform-origin: 50% 100%; }
+.t-hop { transform-box: fill-box; transform-origin: 50% 100%; animation: t-hop .62s infinite; }
+.t-walk:nth-child(2n) .t-hop { animation-duration: .55s; }
+.t-walk:nth-child(3n) .t-hop { animation-duration: .7s; }
 @keyframes t-hop {
   0% { transform: translateY(0) scale(1.16, .84); animation-timing-function: ease-out; }
-  12% { transform: translateY(-6px) scale(.9, 1.12); animation-timing-function: ease-out; }
-  45% { transform: translateY(-34px) scale(1, 1) rotate(-5deg); animation-timing-function: ease-in; }
+  12% { transform: translateY(-4px) scale(.9, 1.12); animation-timing-function: ease-out; }
+  45% { transform: translateY(-26px) rotate(-5deg); animation-timing-function: ease-in; }
   85% { transform: translateY(0) scale(.95, 1.06); }
   100% { transform: translateY(0) scale(1.16, .84); }
 }
-.t-walk:nth-child(2n) { animation-duration: 9.6s, .55s; }
-.t-walk:nth-child(3n) { animation-duration: 9.6s, .7s; }
+.t-shadow { transform-box: fill-box; transform-origin: center; animation: t-shadow .62s infinite; }
+.t-walk:nth-child(2n) .t-shadow { animation-duration: .55s; }
+.t-walk:nth-child(3n) .t-shadow { animation-duration: .7s; }
+@keyframes t-shadow { 45% { transform: scale(.6); opacity: .12; } }
+.t-fly { animation: t-fly 9s ease-in-out infinite; animation-delay: var(--d); }
+.t-fly path { transform-box: fill-box; transform-origin: center; animation: t-flap .25s ease-in-out infinite alternate; }
+.t-fly.f2 { animation-duration: 12s; }
+@keyframes t-fly { 0% { translate: 190px 300px; } 25% { translate: 260px 250px; } 50% { translate: 330px 290px; } 75% { translate: 240px 320px; } 100% { translate: 190px 300px; } }
+@keyframes t-flap { to { transform: scaleX(.3); } }
