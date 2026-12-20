@@ -1,13 +1,26 @@
 import {
   findPath, generateBoard, reshuffle, findAnyMove, tilesLeft, makeRng, cloneGrid, applyGravity,
   SCORE, scoreMatch, clearBonus, formatTime, STAGES, dayKey, dailyConfig, shareText,
+  ROCK, CAVE, generateHardBoard, reshuffleHard, feedCaves, cloneCaves, caveLeft,
 } from './logic.js';
+import { rockSvg, caveSvg, sceneSvg, SCENE_IDS } from './nature.js';
+import { titleHtml } from './title.js';
 import { animal, ANIMALS } from './skins.js';
 import { sfx, setMuted, isMuted } from './sound.js';
 import { buzz, setHaptics, hapticsOn, canVibrate } from './haptics.js';
 import { setMusic, musicOn, setMusicMuted, unlockMusic, isPlaying } from './music.js';
 
 const $ = id => document.getElementById(id);
+
+// 자연 배경 (햇살 들판)
+function applyScene(id) {
+  if (!SCENE_IDS.includes(id)) id = SCENE_IDS[0];
+  let el = document.getElementById('scene');
+  if (!el) { el = document.createElement('div'); el.id = 'scene'; el.setAttribute('aria-hidden', 'true'); document.body.prepend(el); }
+  el.innerHTML = sceneSvg(id);
+  document.body.dataset.bg = id;
+}
+applyScene('a');
 const boardEl = $('board'), linesEl = $('lines');
 const params = new URLSearchParams(location.search);
 
@@ -29,9 +42,12 @@ function freshState(mode, cfg, seed) {
   // 오늘의 퍼즐은 날짜 seed로 판 고정. 동물 종류도 seed로 섞어서 매일 다른 얼굴들
   const kinds = Array.from({ length: ANIMALS.length }, (_, i) => i);
   for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+  // 하드모드(바위·동굴)는 동굴에서 나올 패까지 포함해 풀 수 있게 만든다
+  const hard = cfg.rocks || cfg.caves ? generateHardBoard(cfg, rng) : null;
   return {
     mode, cfg, seed, skin: kinds.slice(0, cfg.kinds),
-    grid: generateBoard(cfg.rows, cfg.cols, cfg.kinds, rng, cfg.gravity),
+    grid: hard ? hard.grid : generateBoard(cfg.rows, cfg.cols, cfg.kinds, rng, cfg.gravity),
+    caves: hard ? hard.caves : [],
     score: 0, combo: 0, lastMatchAt: null,
     hints: cfg.hints, shuffles: cfg.shuffles, hintsUsed: 0, shufflesUsed: 0, undos: 0,
     elapsed: 0, started: false, cleared: false, history: [],
@@ -64,7 +80,7 @@ const key = p => p.r + ',' + p.c;
 
 // ---------- 그리기 ----------
 function render() {
-  boardEl.querySelectorAll('.tile:not(.gone)').forEach(e => e.remove());
+  boardEl.querySelectorAll('.tile:not(.gone), .block').forEach(e => e.remove());
   linesEl.querySelectorAll('path:not(.match)').forEach(e => e.remove());
   tileEls = new Map();
   selected = null;
@@ -72,6 +88,7 @@ function render() {
   for (let r = 1; r <= R(); r++) for (let c = 1; c <= C(); c++) {
     const v = S.grid[r][c];
     if (v == null) continue;
+    if (v === ROCK || v === CAVE) { boardEl.appendChild(blockEl(r, c, v)); continue; }
     const el = document.createElement('div');
     el.className = 'tile';
     el.dataset.r = r; el.dataset.c = c;
@@ -84,9 +101,38 @@ function render() {
   updateHud();
 }
 
+// 바위·동굴 칸 (패가 아님: 눌러도 선택되지 않음)
+function blockEl(r, c, v) {
+  const el = document.createElement('div');
+  el.dataset.r = r; el.dataset.c = c;
+  if (v === ROCK) {
+    el.className = 'block rock';
+    el.innerHTML = rockSvg((r * 7 + c * 3) % 3);
+    el.setAttribute('aria-label', '바위');
+  } else {
+    const cv = S.caves.find(x => x.r === r && x.c === c);
+    const side = cv.dc === 1 ? 'left' : cv.dc === -1 ? 'right' : cv.dr === 1 ? 'top' : 'bottom';
+    el.className = 'block cave side-' + side;
+    el.innerHTML = caveSvg() + '<b class="cave-n"></b>';
+    el.setAttribute('aria-label', '동굴');
+  }
+  place(el);
+  return el;
+}
+const caveEl = cv => boardEl.querySelector(`.cave[data-r="${cv.r}"][data-c="${cv.c}"]`);
+function updateCaves() {
+  for (const cv of S.caves) {
+    const el = caveEl(cv); if (!el) continue;
+    el.querySelector('.cave-n').textContent = cv.queue.length || '';
+    el.classList.toggle('empty', !cv.queue.length);
+  }
+}
+const totalLeft = () => tilesLeft(S.grid) + caveLeft(S.caves);
+
 function updateHud() {
   $('modeName').textContent = S.cfg.name;
-  $('left').textContent = tilesLeft(S.grid);
+  $('left').textContent = totalLeft();
+  updateCaves();
   $('score').textContent = S.score;
   $('time').textContent = formatTime(S.elapsed);
   $('hintN').textContent = S.hints;
@@ -96,12 +142,12 @@ function updateHud() {
   $('undo').disabled = S.history.length === 0 || S.cleared;
 }
 
-function toast(msg) {
+function toast(msg, ms = 1500) {
   const t = $('toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), 1500);
+  toast.t = setTimeout(() => t.classList.remove('show'), ms);
 }
 function drawPath(path, cls = '') {
   const d = path.map((p, i) => (i ? 'L' : 'M') + px(p.c) + ' ' + py(p.r)).join(' ');
@@ -153,7 +199,7 @@ function wakeUp() {
 
 // ---------- 타이머 ----------
 let lastTick = performance.now();
-const screenOpen = () => ['tutorial', 'confirm', 'menu'].some(id => !$(id).classList.contains('hidden'));
+const screenOpen = () => ['tutorial', 'confirm', 'menu', 'title'].some(id => !$(id).classList.contains('hidden'));
 setInterval(() => {
   const now = performance.now();
   if (S && S.started && !S.cleared && !document.hidden && !screenOpen()) {
@@ -165,7 +211,7 @@ setInterval(() => {
 
 // ---------- 조작 ----------
 function pushHistory() {
-  S.history.push({ grid: cloneGrid(S.grid), score: S.score });
+  S.history.push({ grid: cloneGrid(S.grid), caves: cloneCaves(S.caves), score: S.score });
   if (S.history.length > 50) S.history.shift();
 }
 
@@ -217,19 +263,42 @@ function tap(el) {
     }
     if (moves.length) setTimeout(() => sfx('slide'), 200);
   }
+  // 동굴: 입구 앞이 비면 동굴에서 새 패가 나온다
+  for (const f of feedCaves(S.grid, S.caves)) emerge(f);
   updateHud();
   afterMove();
 }
 
+// 동굴에서 패가 나오는 모습: 동굴 칸에서 작게 시작해 입구 앞 칸으로 폴짝
+function emerge(f) {
+  const el = document.createElement('div');
+  el.className = 'tile emerging';
+  el.dataset.r = f.cave.r; el.dataset.c = f.cave.c;
+  el.innerHTML = FACES[S.skin[f.v]];
+  el.setAttribute('aria-label', ANIMALS[S.skin[f.v]].name);
+  place(el);
+  boardEl.appendChild(el);
+  el.dataset.r = f.to.r; el.dataset.c = f.to.c;
+  tileEls.set(key(f.to), el);
+  const cave = caveEl(f.cave);
+  cave?.classList.remove('rumble'); void cave?.offsetWidth; cave?.classList.add('rumble');
+  setTimeout(() => {
+    if (el.dataset.r == f.to.r && el.dataset.c == f.to.c) place(el);
+    el.classList.remove('emerging'); el.classList.add('popout');
+    sfx('select');
+    setTimeout(() => el.classList.remove('popout'), 400);
+  }, 230);
+}
+
 function afterMove() {
-  if (tilesLeft(S.grid) === 0) {
+  if (totalLeft() === 0) {
     S.cleared = true; // 바로 입력 막고, 마지막 패가 사라지는 걸 보여준 뒤 결과 화면
     clearTimeout(finishTimer);
     finishTimer = setTimeout(finish, 650);
     return;
   }
   if (!findAnyMove(S.grid)) {
-    S.grid = reshuffle(S.grid, rng, S.cfg.gravity);
+    reshuffleNow();
     render();
     toast('짝이 없어서 섞었어요 (무료)');
   }
@@ -250,13 +319,21 @@ function useHint() {
   updateHud();
 }
 
+// 하드모드는 동굴 속 패까지 함께, 항상 풀 수 있게 섞는다
+function reshuffleNow() {
+  if (S.caves.length || S.cfg.rocks) {
+    const out = reshuffleHard(S.grid, S.caves, rng);
+    S.grid = out.grid; S.caves = out.caves;
+  } else S.grid = reshuffle(S.grid, rng, S.cfg.gravity);
+}
+
 function useShuffle() {
   wakeUp();
   if (S.cleared || S.shuffles <= 0) return;
   S.started = true;
   pushHistory();
   S.shuffles--; S.shufflesUsed++; S.score = Math.max(0, S.score + SCORE.shuffle); S.combo = 0;
-  S.grid = reshuffle(S.grid, rng, S.cfg.gravity);
+  reshuffleNow();
   render();
   sfx('slide');
   toast('패를 섞었어요');
@@ -266,7 +343,7 @@ function undo() {
   wakeUp();
   if (S.cleared || !S.history.length) return;
   const h = S.history.pop();
-  S.grid = h.grid; S.score = h.score; S.combo = 0; S.lastMatchAt = null; S.undos++;
+  S.grid = h.grid; S.caves = h.caves || []; S.score = h.score; S.combo = 0; S.lastMatchAt = null; S.undos++;
   render();
 }
 
@@ -293,7 +370,7 @@ function finish() {
     const cleared = store.get('stages', {});
     cleared[S.cfg.id] = Math.max(cleared[S.cfg.id] || 0, S.score);
     store.set('stages', cleared);
-    const next = STAGES.find(s => s.id === S.cfg.id + 1);
+    const next = nextStage(S.cfg);
     againLabel = next ? `다음: ${next.name}` : '다시 하기';
   } else if (S.mode === 'daily') {
     const rec = { time: Math.floor(S.elapsed), score: S.score, hintsUsed: S.hintsUsed, shufflesUsed: S.shufflesUsed, undos: S.undos };
@@ -306,6 +383,10 @@ function finish() {
   $('again').textContent = againLabel;
   updateHud();
   $('clear').classList.remove('hidden');
+}
+
+function nextStage(cfg) {
+  return STAGES[STAGES.findIndex(s => s.id === cfg.id) + 1] || null;
 }
 
 function streakText() {
@@ -322,7 +403,7 @@ async function onAgain() {
     return;
   }
   if (S.mode === 'stage') {
-    const next = STAGES.find(s => s.id === S.cfg.id + 1);
+    const next = nextStage(S.cfg);
     return startStage(next || S.cfg);
   }
   startFree();
@@ -332,9 +413,11 @@ async function onAgain() {
 function begin(state) {
   clearTimeout(finishTimer);
   S = state;
+  S.caves ||= [];
   for (const id of ['clear', 'menu', 'confirm']) $(id).classList.add('hidden');
   lastInput = Date.now();
   render();
+  if (S.cfg.rocks || S.cfg.caves) toast(S.cfg.desc, 2600);
 }
 const startFree = () => begin(freshState('free', FREE, params.has('seed') ? Number(params.get('seed')) : Date.now()));
 const startStage = st => begin(freshState('stage', st, params.has('seed') ? Number(params.get('seed')) : Date.now()));
@@ -349,7 +432,9 @@ function showMenu() {
   const cleared = store.get('stages', {});
   $('stages').innerHTML = STAGES.map(st => {
     const open = st.id === 1 || cleared[st.id - 1];
-    return `<button class="stage" data-id="${st.id}" ${open ? '' : 'disabled'} aria-label="${st.name}">${open ? st.id : '🔒'}${cleared[st.id] ? '<small>★</small>' : ''}</button>`;
+    const obst = st.rocks?.length || st.caves?.length;
+    const tag = { down: '↓', up: '↑', left: '←' }[st.gravity] || (st.rocks?.length ? '바위' : st.caves?.length ? '동굴' : '');
+    return `<button class="stage${obst ? ' obst' : ''}" data-id="${st.id}" ${open ? '' : 'disabled'} aria-label="${st.name}">${open ? st.id : '🔒'}${open && tag ? `<span class="tag">${tag}</span>` : ''}${cleared[st.id] ? '<small>★</small>' : ''}</button>`;
   }).join('') + '<p class="stage-info" id="stageInfo" style="grid-column:1/-1"></p>';
   const lastOpen = [...STAGES].reverse().find(st => st.id === 1 || cleared[st.id - 1]);
   $('stageInfo').textContent = `${lastOpen.id}. ${lastOpen.name}: ${lastOpen.desc}`;
@@ -416,6 +501,14 @@ function tileAt(e) {
   return tileEls.get(r + ',' + c) || null;
 }
 boardEl.addEventListener('pointerdown', e => {
+  const block = e.target.closest('.block');
+  if (block) {
+    wakeUp();
+    block.classList.remove('nope'); void block.offsetWidth; block.classList.add('nope');
+    buzz('nope');
+    toast(block.classList.contains('rock') ? '바위는 고를 수도 깰 수도 없어요' : `동굴 속에 패가 ${S.caves.find(x => x.r == block.dataset.r && x.c == block.dataset.c)?.queue.length || 0}장 있어요`);
+    return;
+  }
   const el = tileAt(e);
   if (el) tap(el); else wakeUp();
 });
@@ -495,11 +588,27 @@ const start = d => {
   else if (play === 'free') startFree();
   else if (play === 'daily') startDaily();
   else if (play?.startsWith('stage')) startStage(STAGES.find(s => s.id === +play.slice(5)) || STAGES[0]);
-  else { startFree(); showMenu(); }
-  if (!store.get('tutorialSeen', false) && !params.has('notut')) showTutorial(0);
+  else { startFree(); showMenu(); if (!params.has('notitle')) return showTitle(); }
+  maybeTutorial();
 };
+const maybeTutorial = () => { if (!store.get('tutorialSeen', false) && !params.has('notut')) showTutorial(0); };
+
+// ---------- 시작 화면 ----------
+function showTitle() {
+  const el = $('title');
+  el.innerHTML = titleHtml();
+  el.classList.remove('hidden', 'leaving');
+  const go = () => {
+    if (el.classList.contains('leaving')) return;
+    el.classList.add('leaving');
+    sfx('select'); buzz('select');
+    setTimeout(() => { el.classList.add('hidden'); el.innerHTML = ''; maybeTutorial(); }, 340);
+  };
+  el.addEventListener('pointerdown', go, { once: true });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') go(); });
+}
 hot?.ready ? hot.ready(start) : start(null);
-window.__game = { get grid() { return S.grid; }, get state() { return S; }, findAnyMove, musicPlaying: isPlaying };
+window.__game = { get grid() { return S.grid; }, get state() { return S; }, findAnyMove, findPath, musicPlaying: isPlaying };
 
 // 홈 화면 설치(PWA)용 서비스 워커. 테스트·미리보기 환경에서는 조용히 넘어감
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
