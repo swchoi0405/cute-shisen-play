@@ -1,6 +1,6 @@
 // 네트워크 우선, 오프라인이면 캐시. 버전 올리면 옛 캐시 정리.
-const CACHE = 'cute-shisen-v3';
-const FILES = ['./', 'index.html', 'style.css', 'src/main.js', 'src/logic.js', 'src/skins.js', 'src/sound.js', 'src/haptics.js', 'src/music.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'cute-shisen-v5';
+const FILES = ['./', 'index.html', 'style.css', 'src/main.js', 'src/logic.js', 'src/skins.js', 'src/sound.js', 'src/haptics.js', 'src/music.js', 'src/nature.js', 'src/title.js', 'fonts/jua-subset.woff2', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

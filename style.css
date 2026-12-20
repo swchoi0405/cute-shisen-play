@@ -1,3 +1,8 @@
+/* 둥근 글꼴: Jua (SIL Open Font License 1.1, fonts/OFL.txt). 게임에 쓰는 글자만 담은 파일 */
+@font-face {
+  font-family: "Jua"; src: url("fonts/jua-subset.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+}
 :root {
   --bg1: #ffe4ec; --bg2: #e3f6f1;
   --ink: #5b4a5e; --pink: #ff8fb1; --pink-d: #e86a92;
@@ -13,7 +18,7 @@ html, body {
   -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
 }
 body {
-  font-family: "Jua", "BM JUA", "Cafe24 Ssurround", ui-rounded, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  font-family: "Jua", ui-rounded, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   color: var(--ink);
   background:
     radial-gradient(circle at 20% 20%, rgba(255,255,255,.55) 0 6px, transparent 7px) 0 0 / 46px 46px,
@@ -201,6 +206,44 @@ body {
 .tool.press { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge); }
 .bar { padding-left: 4px; padding-right: 4px; }
 
+/* ---- 하드모드: 바위·동굴 ---- */
+.block { position: absolute; width: calc(var(--t) - 2px); height: calc(var(--t) - 2px); z-index: 3; }
+.block svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.block.nope { animation: shake .3s ease; }
+.cave svg { transition: opacity .3s; }
+.cave.side-right svg { transform: scaleX(-1); }
+.cave.side-top svg { transform: rotate(90deg); }
+.cave.side-bottom svg { transform: rotate(-90deg); }
+.cave.rumble svg { animation: rumble .3s ease; }
+@keyframes rumble { 25% { translate: -1px 1px; } 50% { translate: 1px -1px; } 75% { translate: -1px 0; } }
+.cave-n {
+  position: absolute; right: -4px; top: -6px; min-width: 18px; padding: 0 5px; border-radius: 999px;
+  background: #5a9a3c; color: #fff; font-size: 12px; font-weight: normal; line-height: 18px; text-align: center;
+  box-shadow: 0 2px 0 #3f7a26;
+}
+.cave.empty .cave-n { display: none; }
+.cave.empty svg { opacity: .55; filter: saturate(.5); }
+.tile.emerging { z-index: 2; transform: scale(.35); opacity: .6; transition: none; }
+.tile.popout { animation: popout .38s ease; }
+@keyframes popout { 0% { transform: scale(.4); } 60% { transform: scale(1.12) translateY(-4px); } 100% { transform: scale(1); } }
+.stage.obst { background: linear-gradient(#f3fbe9, #e3f3d2); box-shadow: 0 4px 0 #b9d99c; }
+.stage .tag { font-size: 10px; line-height: 1; opacity: .75; margin-top: 2px; }
+.credit { margin: 4px 0 0; text-align: center; font-size: 11px; opacity: .55; }
+
+/* ---- 자연 배경 ---- */
+#scene { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+#scene svg { width: 100%; height: 100%; display: block; }
+body[data-bg] { background: #e6f5d6; }
+body[data-bg] #board { background: rgba(255,255,255,.5); box-shadow: inset 0 0 0 3px rgba(255,255,255,.85), 0 6px 18px rgba(70,120,50,.12); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+body[data-bg] .overlay:not(.menu) { background: rgba(232, 246, 220, .7); }
+#scene .drift { animation: drift 60s linear infinite alternate; }
+#scene .drift.slow { animation-duration: 80s; } #scene .drift.slower { animation-duration: 100s; }
+@keyframes drift { to { translate: 90px 0; } }
+#scene .sway { transform-origin: 50% 100%; animation: sway 6s ease-in-out infinite alternate; }
+@keyframes sway { to { transform: skewX(1.5deg); } }
+body[data-bg] .overlay.menu { background: rgba(240, 250, 230, .35); }
+#app:has(#menu:not(.hidden)) > :is(.hud, #stage, .bar) { visibility: hidden; }
+
 /* 안내 글씨: 판을 절대 가리지 않게 위쪽 점수 줄 자리에 잠깐 겹쳐 표시 */
 .stats { position: relative; }
 #toast {
@@ -212,3 +255,43 @@ body {
 }
 #music .moff { display: none; }
 .no-music #music .moff, .muted #music .moff { display: inline; }
+
+/* ---- 시작 화면 ---- */
+#title { z-index: 60; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: calc(var(--safe-t) + 8vh) 20px calc(var(--safe-b) + 0px); cursor: pointer; }
+#title.hidden { display: none; }
+#title.leaving { animation: t-out .35s ease forwards; pointer-events: none; }
+@keyframes t-out { to { opacity: 0; transform: scale(1.06); } }
+#app:has(#title:not(.hidden)) > :is(.hud, #stage, .bar, #menu) { visibility: hidden; }
+.t-top { text-align: center; }
+.t-logo { margin: 0; font-size: min(15vw, 64px); line-height: 1.1; color: var(--pink-d); font-weight: normal; white-space: nowrap;
+  text-shadow: 0 4px 0 #fff, 0 7px 0 rgba(232,106,146,.25); }
+.t-logo span { display: inline-block; animation: t-bounce 2.2s ease-in-out infinite; animation-delay: calc(var(--i) * .12s); }
+.t-logo .sp { display: block; height: 0; }
+#title .t-logo { font-size: min(21vw, 96px); line-height: 1.05; }
+@keyframes t-bounce { 0%, 60%, 100% { transform: translateY(0) scale(1); } 20% { transform: translateY(-12px) scale(1.06, .94); } 35% { transform: translateY(0) scale(1.08, .9); } }
+.t-sub { margin: 10px 0 0; font-size: 16px; color: var(--ink); opacity: .8; }
+.t-go:focus { outline: none; }
+.t-go { font: inherit; font-size: 22px; color: #fff; border: 0; border-radius: 999px; padding: 18px 44px; margin-top: 4vh; background: var(--pink);
+  box-shadow: 0 5px 0 var(--pink-d); animation: t-pulse 1.4s ease-in-out infinite; }
+@keyframes t-pulse { 50% { transform: scale(1.06); } }
+
+.t-walk::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: -5px; height: 10px; border-radius: 50%; background: rgba(60,110,40,.22); z-index: -1; }
+.t-parade { position: relative; width: 100%; max-width: 480px; height: min(58vw, 280px); overflow: hidden; margin: 0 -20px calc(var(--safe-b) + 2vh); }
+.t-cave { position: absolute; left: 4px; bottom: 0; width: min(34vw, 165px); height: min(28.5vw, 138px); z-index: 2; }
+.t-cave svg { width: 100%; height: 100%; }
+.t-walkers { position: absolute; inset: 0; }
+.t-walk { position: absolute; left: min(8vw, 40px); bottom: 10px; width: min(24vw, 108px); height: min(24vw, 108px); opacity: 0;
+  animation: t-walk 9.6s linear infinite, t-hop .62s infinite; animation-delay: calc(var(--i) * 1.6s), 0s; }
+@keyframes t-walk { 0% { opacity: 0; translate: 0 0; scale: .4; } 4% { opacity: 1; scale: 1; translate: min(12vw, 56px) -30px; } 8% { translate: min(24vw, 116px) 0; } 56% { opacity: 1; translate: min(90vw, 430px) 0; } 60%, 100% { opacity: 0; translate: min(100vw, 480px) 0; } }
+/* 통통: 땅에 닿을 때 납작, 뛰어오를 때 길쭉 */
+.t-walk { transform-origin: 50% 100%; }
+@keyframes t-hop {
+  0% { transform: translateY(0) scale(1.16, .84); animation-timing-function: ease-out; }
+  12% { transform: translateY(-6px) scale(.9, 1.12); animation-timing-function: ease-out; }
+  45% { transform: translateY(-34px) scale(1, 1) rotate(-5deg); animation-timing-function: ease-in; }
+  85% { transform: translateY(0) scale(.95, 1.06); }
+  100% { transform: translateY(0) scale(1.16, .84); }
+}
+.t-walk:nth-child(2n) { animation-duration: 9.6s, .55s; }
+.t-walk:nth-child(3n) { animation-duration: 9.6s, .7s; }
